@@ -17,8 +17,8 @@
           </div>
         </div>
         <nav class="nav">
-          <button class="nav-item active" data-view="dashboard" type="button">대시보드</button>
-          <button class="nav-item" data-view="books" type="button">도서</button>
+          <button class="nav-item active" data-view="books" type="button">도서</button>
+          <button class="nav-item" data-view="dashboard" type="button">대시보드</button>
           <button class="nav-item" data-view="tasks" type="button">작업</button>
         </nav>
         <div class="sidebar-note">
@@ -74,7 +74,7 @@
           </article>
         </section>
 
-        <section class="content-panel" data-view-panel="dashboard">
+        <section class="content-panel hidden" data-view-panel="dashboard">
           <div class="section-heading">
             <div>
               <h2>서점별 도서 현황</h2>
@@ -106,11 +106,11 @@
           </div>
         </section>
 
-        <section class="content-panel hidden" data-view-panel="books">
+        <section class="content-panel" data-view-panel="books">
           <div class="section-heading">
             <div>
-              <h2>도서 목록</h2>
-              <p>출판사의 도서 기본 정보와 채널 등록 상태를 관리합니다.</p>
+              <h2>등록 도서 목록</h2>
+              <p>지베르니 출판사로 등록된 종이책과 전자책입니다.</p>
             </div>
           </div>
           <div class="book-grid" id="bookGrid"></div>

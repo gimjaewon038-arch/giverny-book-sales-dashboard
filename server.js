@@ -50,7 +50,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === "GET" && url.pathname === "/api/books") {
-      return sendJson(response, await readJson(booksPath, await readSeedBooks()));
+      return sendJson(response, await readBooksCatalog());
     }
 
     if (request.method === "GET" && url.pathname === "/api/sync/status") {
@@ -618,7 +618,19 @@ function sendEmpty(response, status = 204) {
 async function ensureDataFiles() {
   await mkdir(dataDir, { recursive: true });
   if (!existsSync(booksPath)) await writeJson(booksPath, await readSeedBooks());
+  const current = await readJson(booksPath, { books: [] });
+  if (!Array.isArray(current.books) || current.books.length === 0) {
+    await writeJson(booksPath, await readSeedBooks());
+  }
   if (!existsSync(statusPath)) await writeJson(statusPath, defaultStatus());
+}
+
+async function readBooksCatalog() {
+  const current = await readJson(booksPath, { books: [] });
+  if (Array.isArray(current.books) && current.books.length > 0) return current;
+  const seed = await readSeedBooks();
+  await writeJson(booksPath, seed);
+  return seed;
 }
 
 async function readSeedBooks() {
