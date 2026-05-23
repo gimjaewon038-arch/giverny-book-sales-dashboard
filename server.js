@@ -16,13 +16,16 @@ const syncIntervalMs = 6 * 60 * 60 * 1000;
 const adapters = [
   createAdapter("yes24", "예스24", [
     "https://www.yes24.com/Product/Search?domain=BOOK&query=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88",
+    "https://www.yes24.com/Product/Search?domain=EBOOK&query=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88",
     "https://www.yes24.com/Product/Search?domain=ALL&query=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88",
   ]),
   createAdapter("aladin", "알라딘", [
     "https://www.aladin.co.kr/search/wsearchresult.aspx?SearchTarget=Book&SearchWord=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88",
+    "https://www.aladin.co.kr/search/wsearchresult.aspx?SearchTarget=eBook&SearchWord=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88",
   ]),
   createAdapter("kyobo", "교보문고", [
     "https://search.kyobobook.co.kr/search?keyword=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88&gbCode=TOT&target=total",
+    "https://search.kyobobook.co.kr/search?keyword=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88%20ebook&gbCode=TOT&target=total",
   ]),
   createAdapter("naver", "네이버 스마트스토어/쇼핑", [
     "https://search.shopping.naver.com/search/all?query=%EC%A7%80%EB%B2%A0%EB%A5%B4%EB%8B%88%20%EC%B1%85",
@@ -98,6 +101,17 @@ async function runSync() {
     }
   }
 
+  const yes24EnrichedItems = await enrichYes24ByIsbn(allItems);
+  if (yes24EnrichedItems.length > 0) {
+    channelResults.yes24 = {
+      ok: true,
+      count: yes24EnrichedItems.length,
+      fetchedAt: new Date().toISOString(),
+      note: "ISBN 보강 수집",
+    };
+    allItems.push(...yes24EnrichedItems);
+  }
+
   const previous = await readJson(booksPath, { books: [] });
   const books = allItems.length > 0 ? mergeBooks([], allItems) : previous.books || [];
   const status = {
@@ -114,6 +128,29 @@ async function runSync() {
   return status;
 }
 
+async function enrichYes24ByIsbn(items) {
+  const isbns = [...new Set(items.map((item) => item.isbn13).filter(Boolean))].slice(0, 24);
+  const settled = await Promise.allSettled(
+    isbns.map(async (isbn) => {
+      const searchUrl = `https://www.yes24.com/Product/Search?domain=ALL&query=${encodeURIComponent(isbn)}`;
+      const searchHtml = await fetchText(searchUrl);
+      const productUrl = extractProductUrls(searchHtml, "yes24")[0];
+      if (!productUrl) return null;
+
+      const html = await fetchText(productUrl);
+      const item = parseBookHtml(html, {
+        source: "yes24",
+        sourceLabel: "예스24",
+        url: productUrl,
+      });
+
+      return isGivernyCandidate(item, html) ? item : null;
+    }),
+  );
+
+  return dedupeItems(settled.map((result) => (result.status === "fulfilled" ? result.value : null)).filter(Boolean));
+}
+
 function createAdapter(key, label, searchUrls) {
   return {
     key,
@@ -127,7 +164,7 @@ function createAdapter(key, label, searchUrls) {
         extractProductUrls(html, key).forEach((url) => urls.add(url));
       });
 
-      const detailUrls = [...urls].slice(0, 8);
+      const detailUrls = [...urls].slice(0, 28);
       const settled = await Promise.allSettled(
         detailUrls.map(async (url) => {
           try {
@@ -214,23 +251,30 @@ function parseBookHtml(html, defaults) {
   const text = compactText(stripTags(html));
   const jsonLd = parseJsonLd(html);
   const meta = (name) => extractMeta(html, name);
+  const imageUrl = extractImageUrl(jsonLd, meta, html, defaults.url);
+  const description = extractDescription(jsonLd, meta, text);
   const title =
     cleanTitle(jsonLd.name || meta("og:title") || meta("title") || extractByLabel(text, ["도서명", "상품명"])) ||
     "제목 미확인";
+  const format = extractFormat(defaults.url, title, jsonLd.bookFormat);
   const author = jsonLd.author?.name || jsonLd.author || extractByLabel(text, ["저자", "글"]);
-  const publisherValue = extractPublisher(text) || (text.includes(publisher) ? publisher : "");
-  const isbn13 = extractIsbn(text);
+  const publisherValue = jsonLd.publisher?.name || jsonLd.publisher || extractPublisher(text);
+  const isbn13 = cleanIsbn(jsonLd.isbn) || cleanIsbn(meta("books:isbn")) || extractIsbn(text);
   const salePrice = numberFrom(jsonLd.offers?.price || meta("product:price:amount") || extractByLabel(text, ["판매가"]));
   const listPrice = numberFrom(extractByLabel(text, ["정가", "소비자가"])) || salePrice;
   const reviewCount = numberFrom(jsonLd.aggregateRating?.reviewCount || extractByLabel(text, ["리뷰", "상품평"]));
   const rating = numberFrom(jsonLd.aggregateRating?.ratingValue);
   const salesIndex = numberFrom(extractByLabel(text, ["판매지수", "세일즈포인트", "Sales Point"]));
+  const salesQuantity = extractSalesQuantity(text);
   const availability = extractAvailability(text);
 
   return {
     title,
     author: cleanValue(author),
-    publisher: publisherValue || publisher,
+    publisher: publisherValue,
+    imageUrl,
+    description,
+    format,
     publishedAt: extractPublishedAt(text),
     isbn13,
     listPrice,
@@ -246,6 +290,10 @@ function parseBookHtml(html, defaults) {
         reviewCount,
         rating,
         salesIndex,
+        salesQuantity,
+        imageUrl,
+        description,
+        format,
         lastFetchedAt: new Date().toISOString(),
         fetchStatus: "ok",
       },
@@ -284,6 +332,47 @@ function extractMeta(html, property) {
   return "";
 }
 
+function extractImageUrl(jsonLd, meta, html, pageUrl) {
+  const image = Array.isArray(jsonLd.image) ? jsonLd.image[0] : jsonLd.image;
+  const value =
+    image?.url ||
+    image ||
+    meta("og:image") ||
+    meta("twitter:image") ||
+    extractFirstImage(html);
+
+  if (!value) return "";
+  try {
+    return new URL(decodeEntities(value), pageUrl).toString();
+  } catch {
+    return decodeEntities(value);
+  }
+}
+
+function extractFirstImage(html) {
+  const patterns = [
+    /<img[^>]+(?:id|class)=["'][^"']*(?:cover|goods|book|prod|image|thumb)[^"']*["'][^>]+src=["']([^"']+)["']/i,
+    /<img[^>]+src=["']([^"']+)["'][^>]+(?:id|class)=["'][^"']*(?:cover|goods|book|prod|image|thumb)[^"']*["']/i,
+    /<img[^>]+src=["']([^"']+)["']/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (match) return match[1];
+  }
+  return "";
+}
+
+function extractDescription(jsonLd, meta, text) {
+  const value =
+    jsonLd.description ||
+    meta("og:description") ||
+    meta("description") ||
+    extractByLabel(text, ["책소개", "소개", "상품소개", "출판사 서평"]);
+
+  return cleanDescription(value);
+}
+
 function extractByLabel(text, labels) {
   for (const label of labels) {
     const pattern = new RegExp(`${label}\\s*[:：]?\\s*([^|·\\n]{1,80})`, "i");
@@ -291,6 +380,12 @@ function extractByLabel(text, labels) {
     if (match) return cleanValue(match[1]);
   }
   return "";
+}
+
+function extractFormat(url, title, bookFormat) {
+  const source = `${url} ${title} ${bookFormat || ""}`.toLowerCase();
+  if (/ebook|e-book|전자책|e북|sam|오디오북|audio\s*book/.test(source)) return "전자책";
+  return "종이책";
 }
 
 function extractPublisher(text) {
@@ -312,7 +407,11 @@ function extractPublisher(text) {
 
 function extractIsbn(text) {
   const match = text.match(/(?:ISBN(?:13)?\s*[:：]?\s*)?((?:97[89])[-\d\s]{10,20})/i);
-  return match ? match[1].replace(/[^\dX]/gi, "") : "";
+  return match ? cleanIsbn(match[1]) : "";
+}
+
+function cleanIsbn(value) {
+  return String(value || "").replace(/[^\dX]/gi, "");
 }
 
 function extractPublishedAt(text) {
@@ -327,6 +426,20 @@ function extractAvailability(text) {
   return "공개정보 없음";
 }
 
+function extractSalesQuantity(text) {
+  const patterns = [
+    /판매수량\s*[:：]?\s*([\d,]+)/,
+    /판매량\s*[:：]?\s*([\d,]+)/,
+    /누적\s*판매\s*[:：]?\s*([\d,]+)/,
+  ];
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) return numberFrom(match[1]);
+  }
+  return null;
+}
+
 function extractSourceBookId(url) {
   const match = url.match(/(?:goods\/|itemId=|barcode=|productId=|nv_mid=)([A-Za-z0-9_-]+)/i);
   return match ? match[1] : url;
@@ -334,14 +447,14 @@ function extractSourceBookId(url) {
 
 function isGivernyCandidate(item, html) {
   if (!item.isbn13) return false;
-  if (String(item.publisher || "").includes(publisher)) return true;
+  if (String(item.publisher || "").replace(/\s/g, "") === publisher) return true;
 
   const compactHtml = html.replace(/\s+/g, " ");
   const labelNearPublisher = new RegExp(
-    `(출판사|펴낸곳|제조사|Publisher)[\\s\\S]{0,240}${publisher}`,
+    `(출판사|펴낸곳|제조사|Publisher|제작사|발행처)[\\s\\S]{0,160}${publisher}`,
     "i",
   );
-  const publisherNearLabel = new RegExp(`${publisher}[\\s\\S]{0,120}(출판사|펴낸곳|제조사|Publisher)`, "i");
+  const publisherNearLabel = new RegExp(`${publisher}[\\s\\S]{0,80}(출판사|펴낸곳|제조사|Publisher|제작사|발행처)`, "i");
 
   return labelNearPublisher.test(compactHtml) || publisherNearLabel.test(compactHtml);
 }
@@ -378,6 +491,9 @@ function mergeBook(a, b) {
     title: b.title && b.title !== "제목 미확인" ? b.title : a.title,
     author: b.author || a.author,
     publisher: b.publisher || a.publisher || publisher,
+    imageUrl: b.imageUrl || a.imageUrl,
+    description: b.description || a.description,
+    format: mergeFormat(a.format, b.format),
     isbn13: b.isbn13 || a.isbn13,
     listPrice: b.listPrice || a.listPrice,
     publishedAt: b.publishedAt || a.publishedAt,
@@ -386,6 +502,12 @@ function mergeBook(a, b) {
       ...(b.channels || {}),
     },
   };
+}
+
+function mergeFormat(a, b) {
+  const formats = new Set([a, b].filter(Boolean));
+  if (formats.size > 1) return "종이책+전자책";
+  return [...formats][0] || "";
 }
 
 function identityFor(book) {
@@ -406,6 +528,13 @@ function withoutEmpty(value) {
 
 function cleanTitle(value) {
   return cleanValue(value).replace(/\s*-\s*(YES24|알라딘|교보문고|네이버.*)$/i, "");
+}
+
+function cleanDescription(value) {
+  return cleanValue(value)
+    .replace(/\s*(바로구매|장바구니|보관함|공유하기)\s*/g, " ")
+    .slice(0, 320)
+    .trim();
 }
 
 function cleanValue(value) {

@@ -207,11 +207,14 @@ function renderMetrics() {
   const rows = state.books.flatMap((book) => Object.values(book.channels || {}));
   const live = rows.filter((row) => normalizeStatus(row.availability) === "live").length;
   const issues = rows.filter((row) => normalizeStatus(row.availability) !== "live").length;
+  const salesQuantityRows = rows.filter((row) => Number.isFinite(Number(row.salesQuantity)));
+  const salesQuantity = salesQuantityRows.reduce((sum, row) => sum + Number(row.salesQuantity), 0);
 
   document.querySelector("#metricBooks").textContent = String(state.books.length);
   document.querySelector("#metricLive").textContent = String(live);
   document.querySelector("#metricIssues").textContent = String(issues);
-  document.querySelector("#metricRevenue").textContent = "비공개";
+  document.querySelector("#metricRevenue").textContent =
+    salesQuantityRows.length > 0 ? `${salesQuantity.toLocaleString("ko-KR")}권` : "비공개";
 }
 
 function renderSyncStatus() {
@@ -269,16 +272,20 @@ function renderChannelRows() {
         return `
           <tr>
             <td>
-              <span class="book-title">
-                <strong>${escapeHtml(book.title || "제목 미확인")}</strong>
-                <small>${escapeHtml(book.author || "저자 미확인")} · ${escapeHtml(book.isbn13 || "ISBN 미확인")}</small>
+              <span class="book-cell">
+                ${renderCover(book.imageUrl || data.imageUrl, book.title)}
+                <span class="book-title">
+                  <strong>${escapeHtml(book.title || "제목 미확인")}</strong>
+                  <small>${escapeHtml(book.author || "저자 미확인")} · ${escapeHtml(book.format || data.format || "형태 미확인")}</small>
+                  <small>${escapeHtml(book.isbn13 || "ISBN 미확인")}</small>
+                </span>
               </span>
             </td>
+            <td class="description-cell">${escapeHtml(book.description || data.description || "공개 설명 없음")}</td>
             <td><a href="${escapeAttribute(data.url || "#")}" target="_blank" rel="noreferrer">${channels[channelKey] || channelKey}</a></td>
             <td><span class="status ${statusClass[status]}">${statusLabel[status]}</span></td>
             <td>${formatCurrency(data.salePrice)}</td>
-            <td>${escapeHtml(data.availability || "공개정보 없음")}</td>
-            <td>${formatPublicSignal(data)}</td>
+            <td>${formatSalesQuantity(data)}</td>
             <td>${data.lastFetchedAt ? formatDate(data.lastFetchedAt) : "-"}</td>
           </tr>
         `;
@@ -299,11 +306,19 @@ function renderBooks() {
         const liveCount = channelRows.filter((row) => normalizeStatus(row.availability) === "live").length;
         return `
           <article class="book-card">
-            <h3>${escapeHtml(book.title || "제목 미확인")}</h3>
-            <p>${escapeHtml(book.author || "저자 미확인")}</p>
+            <div class="book-card-head">
+              ${renderCover(book.imageUrl, book.title)}
+              <div>
+                <h3>${escapeHtml(book.title || "제목 미확인")}</h3>
+                <p>${escapeHtml(book.author || "저자 미확인")}</p>
+              </div>
+            </div>
+            <p class="book-description">${escapeHtml(book.description || "공개 설명 없음")}</p>
             <dl>
               <dt>출판사</dt>
               <dd>${escapeHtml(book.publisher || "지베르니")}</dd>
+              <dt>형태</dt>
+              <dd>${escapeHtml(book.format || "미확인")}</dd>
               <dt>ISBN</dt>
               <dd>${escapeHtml(book.isbn13 || "미확인")}</dd>
               <dt>정가</dt>
@@ -317,7 +332,7 @@ function renderBooks() {
               ${Object.entries(book.channels || {})
                 .map(([key, data]) => {
                   const status = normalizeStatus(data.availability);
-                  return `<span class="channel-pill">${channels[key] || key} · ${statusLabel[status]}</span>`;
+                  return `<span class="channel-pill">${channels[key] || key} · ${statusLabel[status]} · ${formatCurrency(data.salePrice)}</span>`;
                 })
                 .join("")}
             </div>
@@ -379,6 +394,18 @@ function formatPublicSignal(data) {
   if (data.rating) parts.push(`평점 ${data.rating}`);
   if (data.reviewCount) parts.push(`리뷰 ${Number(data.reviewCount).toLocaleString("ko-KR")}`);
   return parts.join(" · ") || "비공개";
+}
+
+function formatSalesQuantity(data) {
+  if (Number.isFinite(Number(data.salesQuantity))) {
+    return `${Number(data.salesQuantity).toLocaleString("ko-KR")}권`;
+  }
+  return formatPublicSignal(data);
+}
+
+function renderCover(src, title) {
+  if (!src) return `<span class="cover-placeholder">책</span>`;
+  return `<img class="book-cover" src="${escapeAttribute(src)}" alt="${escapeAttribute(title || "책 표지")}" loading="lazy" />`;
 }
 
 function formatDate(value) {
