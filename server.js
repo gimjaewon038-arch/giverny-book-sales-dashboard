@@ -11,6 +11,7 @@ const publisher = "지베르니";
 const dataDir = process.env.DATA_DIR || join(__dirname, "data");
 const booksPath = join(dataDir, "books.json");
 const statusPath = join(dataDir, "sync-status.json");
+const seedBooksPath = join(__dirname, "seed-books.json");
 const syncIntervalMs = 6 * 60 * 60 * 1000;
 
 const adapters = [
@@ -49,7 +50,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === "GET" && url.pathname === "/api/books") {
-      return sendJson(response, await readJson(booksPath, { books: [] }));
+      return sendJson(response, await readJson(booksPath, await readSeedBooks()));
     }
 
     if (request.method === "GET" && url.pathname === "/api/sync/status") {
@@ -112,7 +113,7 @@ async function runSync() {
     allItems.push(...yes24EnrichedItems);
   }
 
-  const previous = await readJson(booksPath, { books: [] });
+  const previous = await readJson(booksPath, await readSeedBooks());
   const books = allItems.length > 0 ? mergeBooks([], allItems) : previous.books || [];
   const status = {
     ok: Object.values(channelResults).some((result) => result.ok),
@@ -616,8 +617,12 @@ function sendEmpty(response, status = 204) {
 
 async function ensureDataFiles() {
   await mkdir(dataDir, { recursive: true });
-  if (!existsSync(booksPath)) await writeJson(booksPath, { publisher, updatedAt: null, books: [] });
+  if (!existsSync(booksPath)) await writeJson(booksPath, await readSeedBooks());
   if (!existsSync(statusPath)) await writeJson(statusPath, defaultStatus());
+}
+
+async function readSeedBooks() {
+  return readJson(seedBooksPath, { publisher, updatedAt: null, books: [] });
 }
 
 async function readJson(path, fallback) {
