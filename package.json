@@ -1,0 +1,15 @@
+{
+  "name": "giverny-channel-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local public sales-channel collector for Giverny publisher books.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "sync": "node server.js --sync-once",
+    "check": "node --check server.js && node --check app.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

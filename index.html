@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>출판사 판매 채널 관리</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="주요 메뉴">
+        <div class="brand">
+          <span class="brand-mark">책</span>
+          <div>
+            <strong>채널 매니저</strong>
+            <span>출판사 도서 운영</span>
+          </div>
+        </div>
+        <nav class="nav">
+          <button class="nav-item active" data-view="dashboard" type="button">대시보드</button>
+          <button class="nav-item" data-view="books" type="button">도서</button>
+          <button class="nav-item" data-view="tasks" type="button">작업</button>
+        </nav>
+        <div class="sidebar-note">
+          <span>관리 채널</span>
+          <strong>예스24 · 알라딘 · 교보문고 · 네이버 스마트스토어</strong>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">오늘의 운영 현황</p>
+            <h1>판매 채널 통합 관리</h1>
+          </div>
+          <div class="topbar-actions">
+            <label class="search">
+              <span>검색</span>
+              <input id="searchInput" type="search" placeholder="도서명, ISBN, 저자" />
+            </label>
+            <button class="secondary-button refresh-button" id="syncNow" type="button" title="재고/판매 현황 새로고침 (R)">
+              <span class="refresh-icon" aria-hidden="true">↻</span>
+              새로고침
+              <kbd>R</kbd>
+            </button>
+            <button class="primary-button" id="openBookModal" type="button">도서 추가</button>
+          </div>
+        </header>
+
+        <section class="sync-panel" aria-label="동기화 상태">
+          <div>
+            <strong>지베르니 재고·판매 현황</strong>
+            <span id="syncSummary">수집 상태를 불러오는 중입니다.</span>
+          </div>
+          <div class="sync-details" id="syncDetails"></div>
+        </section>
+
+        <section class="metric-grid" aria-label="핵심 지표">
+          <article class="metric">
+            <span>등록 도서</span>
+            <strong id="metricBooks">0</strong>
+          </article>
+          <article class="metric">
+            <span>판매중 채널</span>
+            <strong id="metricLive">0</strong>
+          </article>
+          <article class="metric">
+            <span>확인 필요</span>
+            <strong id="metricIssues">0</strong>
+          </article>
+          <article class="metric">
+            <span>월매출/정산</span>
+            <strong id="metricRevenue">비공개</strong>
+          </article>
+        </section>
+
+        <section class="content-panel" data-view-panel="dashboard">
+          <div class="section-heading">
+            <div>
+              <h2>채널별 운영판</h2>
+              <p>도서별 공개 노출, 가격, 품절 표시, 판매 신호를 빠르게 점검합니다.</p>
+            </div>
+            <select id="channelFilter" aria-label="채널 필터">
+              <option value="all">전체 채널</option>
+              <option value="yes24">예스24</option>
+              <option value="aladin">알라딘</option>
+              <option value="kyobo">교보문고</option>
+              <option value="naver">네이버 스마트스토어</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>도서</th>
+                  <th>채널</th>
+                  <th>상태</th>
+                  <th>판매가</th>
+                  <th>공개 재고/상태</th>
+                  <th>공개 판매 신호</th>
+                  <th>마지막 확인</th>
+                </tr>
+              </thead>
+              <tbody id="channelRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="content-panel hidden" data-view-panel="books">
+          <div class="section-heading">
+            <div>
+              <h2>도서 목록</h2>
+              <p>출판사의 도서 기본 정보와 채널 등록 상태를 관리합니다.</p>
+            </div>
+          </div>
+          <div class="book-grid" id="bookGrid"></div>
+        </section>
+
+        <section class="content-panel hidden" data-view-panel="tasks">
+          <div class="section-heading">
+            <div>
+              <h2>작업 큐</h2>
+              <p>품절, 가격 불일치, 상세페이지 점검 같은 운영 이슈를 추적합니다.</p>
+            </div>
+            <button class="secondary-button" id="addTask" type="button">작업 추가</button>
+          </div>
+          <div class="task-list" id="taskList"></div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="bookModal">
+      <form method="dialog" class="modal-form" id="bookForm">
+        <div class="modal-heading">
+          <h2>도서 추가</h2>
+          <button class="icon-button" value="cancel" type="submit" aria-label="닫기">×</button>
+        </div>
+        <label>
+          도서명
+          <input name="title" required placeholder="예: 작은 출판사의 생존법" />
+        </label>
+        <div class="form-row">
+          <label>
+            저자
+            <input name="author" required placeholder="홍길동" />
+          </label>
+          <label>
+            ISBN
+            <input name="isbn" required placeholder="979-00-0000-000-0" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            정가
+            <input name="price" required type="number" min="0" step="100" placeholder="18000" />
+          </label>
+          <label>
+            출간일
+            <input name="publishedAt" required type="date" />
+          </label>
+        </div>
+        <menu>
+          <button class="secondary-button" value="cancel" type="submit">취소</button>
+          <button class="primary-button" value="default" type="submit">추가</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
