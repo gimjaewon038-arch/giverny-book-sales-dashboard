@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { extname, join, normalize } from "node:path";
+import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
@@ -13,6 +13,14 @@ const booksPath = join(dataDir, "books.json");
 const statusPath = join(dataDir, "sync-status.json");
 const seedBooksPath = join(__dirname, "seed-books.json");
 const syncIntervalMs = 6 * 60 * 60 * 1000;
+
+// Only these static files are public. Add new page assets here.
+const publicFiles = new Map([
+  ["/", "index.html"],
+  ["/index.html", "index.html"],
+  ["/app.js", "app.js"],
+  ["/styles.css", "styles.css"],
+]);
 
 const adapters = [
   createAdapter("yes24", "예스24", [
@@ -61,7 +69,8 @@ const server = createServer(async (request, response) => {
       return sendJson(response, await runSync());
     }
 
-    return serveStatic(url.pathname, response);
+    // Match the raw path so encoded, double-slash and ".." variants are rejected.
+    return serveStatic(request.url.split(/[?#]/, 1)[0], response);
   } catch (error) {
     sendJson(response, { error: error.message }, 500);
   }
@@ -572,10 +581,10 @@ function decodeEntities(value) {
 }
 
 async function serveStatic(pathname, response) {
-  const safePath = normalize(pathname === "/" ? "/index.html" : pathname).replace(/^(\.\.[/\\])+/, "");
-  const filePath = join(__dirname, safePath);
+  const fileName = publicFiles.get(pathname);
+  const filePath = fileName && join(__dirname, fileName);
 
-  if (!filePath.startsWith(__dirname) || !existsSync(filePath)) {
+  if (!filePath || !existsSync(filePath)) {
     response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     response.end("Not found");
     return;
